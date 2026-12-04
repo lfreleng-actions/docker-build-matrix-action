@@ -210,16 +210,19 @@ one for one, and the outputs keep the job output names:
 
 <!-- markdownlint-disable MD013 -->
 
-| Name               | Description                                                                                                   |
-| ------------------ | ------------------------------------------------------------------------------------------------------------- |
-| `images_json`      | Ordered image list as compact JSON, in the input schema, each with its input `paths`; the build loop contract |
-| `image_count`      | Number of images                                                                                              |
-| `image_names`      | Space-separated names, in build order                                                                         |
-| `matrix`           | `{"include": [...]}` for `strategy.matrix`, one [entry](#matrix-entries) per image                            |
-| `build_levels`     | JSON array of stages; images within a stage do not depend on one another                                      |
-| `build_id`         | Unique per invocation: 12 hex digits of configuration hash, `-`, 16 hex digits of nonce                       |
-| `source`           | `explicit` when the `images` input applied, else `discovered`                                                 |
-| `selection_reason` | `all` without `changed_files`; else `changed`, `shared` or `none`                                             |
+| Name                | Description                                                                                                                       |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `images_json`       | Ordered image list as compact JSON, in the input schema, each with its input `paths`; the build loop contract                     |
+| `image_count`       | Number of images                                                                                                                  |
+| `image_names`       | Space-separated names, in build order                                                                                             |
+| `matrix`            | `{"include": [...]}` for `strategy.matrix`, one [entry](#matrix-entries) per image                                                |
+| `build_levels`      | JSON array of stages; images within a stage do not depend on one another                                                          |
+| `build_id`          | Unique per invocation: 12 hex digits of configuration hash, `-`, 16 hex digits of nonce                                           |
+| `source`            | `explicit` when the `images` input applied, else `discovered`                                                                     |
+| `selection_reason`  | `all` without `changed_files`; else `changed`, `shared` or `none`                                                                 |
+| `extra_directories` | JSON array of directories outside `path_prefix` the builds take files from; see [build inputs](#build-inputs-outside-path_prefix) |
+| `named_dockerfiles` | JSON array of the Dockerfiles the `images` input names; see [build inputs](#build-inputs-outside-path_prefix)                     |
+| `inputs_known`      | `true` when `path_prefix` and the two lists above name every directory the builds read from and every named Dockerfile            |
 
 <!-- markdownlint-enable MD013 -->
 
@@ -401,13 +404,34 @@ the matrix, with or without `changed_files`:
   since adding one changes what the build sends. The test reads where
   the ignore file and the context lead, so a symbolic link or a
   `link/..` that takes the ignore file out of the context counts;
-- each local `--build-context name=path` in the entry's `build_flags`
-  (a string or a list of strings), and the directory of an
-  `oci-layout://path` source. A remote source (`docker-image://`, a
-  URL, a git reference, `target:`) adds nothing, nor does a path
+- each local `--build-context name=path` in the entry's `build_flags`,
+  and the directory of an `oci-layout://path` source. The action
+  splits a string into arguments as a shell would; a list of strings
+  holds the arguments already, one per element, with their spaces,
+  quotes and backslashes, so `["--build-context", "lib=../shared files"]`
+  reads `../shared files`. It reads the directory of an
+  `oci-layout://` source as buildx does: a digest comes from after the
+  last `@` where one parses there, and then a tag from after the last
+  `:`. `../cache@v1` thus names a directory, and `../foo:bar:latest`
+  reads `../foo:bar`. A source whose directory turns on a detail the
+  action does not model, such as `@sha256:abc`, which looks like a
+  digest but is none, or a tag holding a `/`, adds nothing. A remote
+  source (`docker-image://`, a URL, a git reference, `target:`) adds
+  nothing, nor does a path
   outside the workspace, which no change can touch; a link inside the
-  workspace that leads there still matches. A `.git` suffix
-  marks a git source on a URL alone, so `../common.git` is local. An
+  workspace that leads there still matches. As in buildx, a URL or a
+  git reference has to begin a source, and a source starting `./` or
+  `../` is a path whatever it holds, so
+  `../assets/http://cache` names a directory. A `.git` suffix
+  marks a git source on a URL alone, so `../common.git` is local.
+  buildkit parses a git URL with Go's `net/url`, and a URL Go refuses
+  is a path too: `ssh://cache:bad/repo`, whose port is not a number,
+  or `git://cache%zz/repo`, whose `%` has no two hex digits after it.
+  The same holds for an SCP-style `user@host:path` source whose query
+  Go refuses, such as `git@cache:repo?ref=%zz`. Go releases differ on
+  three forms, a bracketed host that holds no IPv6 address, an
+  http(s) host with more than one `:` and a query of more than 10,000
+  parameters; such a source adds its path all the same. An
   absolute path inside the workspace becomes relative to where
   `path_prefix` resolves, keeping any symbolic link it names;
 - each entry of its own `paths` list, a directory or file that must
@@ -470,6 +494,77 @@ It cannot combine with `build_command`, which replaces discovery, nor,
 for now, with `select`: nobody has yet decided whether an explicit
 selection should intersect a change's or join it, so the action
 refuses rather than guess.
+
+### Build inputs outside path_prefix
+
+A change detector that watches `path_prefix` misses a build that reads
+files from elsewhere in the checkout, and a Dockerfile whose name does
+not look like one. Three outputs describe both, in the form such a
+detector takes, for example the `extra-path-prefixes` and
+`extra-files` inputs of `lfreleng-actions/dependency-change-action`.
+They cover the selected images, as every other output does.
+
+Paths are relative to the repository root, with `/` separators,
+lexically normalised (`.` for the root itself), and with symbolic links
+left as written. Both lists hold each path once, in code point
+order.
+
+`extra_directories` lists the directories a build takes files from
+that lie outside `path_prefix`: each image's `context`, and each local
+`--build-context` in its `build_flags`, read as
+[change-scoped selection](#change-scoped-selection) reads them, the
+directory of an `oci-layout://` source included. A remote source names
+nothing. The list omits a directory at or beneath `path_prefix`, or
+beneath another entry, so `path_prefix` at the repository root always
+gives `[]`. It omits the entry's own `paths`, its ignore file
+and its tag file too: a build takes files from its contexts and its
+Dockerfile, and reads the ignore file that sits in a context or
+beside the Dockerfile.
+
+`named_dockerfiles` lists each selected image's Dockerfile where the
+`images` input applied and the entry gives a non-empty `dockerfile`,
+inside or outside `path_prefix`, whatever characters the name holds. It
+omits a defaulted `<context>/Dockerfile` and a discovered one, since
+both carry the name `Dockerfile`.
+
+`inputs_known` says whether `path_prefix` and the two lists between
+them name every directory a build takes files from and every
+Dockerfile the caller named: what a change detector can watch. It
+does not speak for every file a build reads. A Dockerfile's own
+ignore file, `<Dockerfile>.dockerignore`, and files handed to the
+build through `--secret` or `--ssh` leave it unchanged.
+
+The output reads `false` when the lists cannot hold such a directory
+or Dockerfile, and a notice beginning `inputs_known:` names each cause:
+
+1. The caller sets `build_command`, so the image list says nothing of
+   what the command reads. This holds even with no image selected.
+2. A local build context resolves outside the workspace.
+3. buildx would refuse a `--build-context` value: the flag with no
+   value after it, a value with no `name=source` pair, a name buildx
+   does not take as an image name (empty, `LIB` or `a..b`), an empty
+   source, or an `oci-layout://` source with no path. An
+   `oci-layout://` source whose directory the action cannot tell from
+   its tag or digest counts too, rather than a guess at the directory,
+   as does a source holding a URL that some Go releases parse and
+   others refuse, which buildx may fetch or read as a directory.
+4. `path_prefix`, or a path the lists would carry, leads somewhere
+   other than its normalised form: collapsing `link/..` as text names
+   the link's directory, where the build reads the parent of the
+   link's target. Such a path stays out of the lists.
+5. Normalising a path the lists carry, or `path_prefix`, skips a
+   symbolic link the build follows, as `link/../common` becomes
+   `common`. Both forms may lead to the same place, yet retargeting
+   the link moves the build, and git reports that as a change to the
+   link alone. This holds wherever the link lies, inside `path_prefix`
+   or a listed directory included: a detector may judge a changed
+   link by what its targets hold and so miss the move.
+
+A notice shows a control character in a value as an escape, such as
+`\x09` for a tab. The lists still hold everything else. A path
+through a symbolic link with no such `..` appears as written and
+leaves `inputs_known` `true`. With no image selected, both lists are `[]` and `inputs_known`
+is `true` unless the caller sets `build_command`.
 
 ### Build id
 
