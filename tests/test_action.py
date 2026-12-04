@@ -22,6 +22,8 @@ import unittest
 from typing import Any
 from unittest import mock
 
+from scripts.gha import ActionError
+from scripts.spec import EXPLICIT_SCHEMA_ERROR, parse_explicit
 from tests.support import DOCKERFILE, TreeTestCase, invoke, run_action, workspace
 
 D = DOCKERFILE
@@ -503,6 +505,25 @@ class ValidationTest(TreeTestCase):
                 self.assertEqual(
                     (run.status, run.annotations), (1, [f"::error::{message}"])
                 )
+
+    @unittest.expectedFailure
+    def test_deeply_nested_images_input(self) -> None:
+        # Fuzzing: deep nesting raised RecursionError from jqjson's
+        # reader or writer instead of the documented schema error.
+        nested = "[" * 1000 + "]" * 1000
+        for raw in (
+            "[" * 100000 + "]" * 100000,
+            nested,
+            f'[{{"name":"a","context":"a","x":{nested}}}]',
+        ):
+            with self.subTest(raw=raw[:40]), self.assertRaises(ActionError) as caught:
+                parse_explicit(raw)
+            self.assertEqual(str(caught.exception), EXPLICIT_SCHEMA_ERROR)
+        shallow = "[" * 10 + "]" * 10
+        self.assertEqual(
+            parse_explicit(f'[{{"name":"a","context":"a","x":{shallow}}}]')[0]["name"],
+            "a",
+        )
 
     def test_invalid_namespace(self) -> None:
         self.tree({"a/Dockerfile": D})
