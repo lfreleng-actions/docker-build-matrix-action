@@ -35,13 +35,22 @@ _OCI_LAYOUT = "oci-layout://"
 _REMOTE_PREFIXES = ("target:", "git@", "github.com/")
 
 
+def _encodable(text: str) -> bool:
+    """Whether ``text`` holds no lone surrogate, which UTF-8 cannot carry."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def parse_changed_files(raw: str) -> tuple[str, ...] | None:
     """The changed_files input, normalised; None when it is unset."""
     if not raw.strip():
         return None
     try:
         data = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):
         data = None
     if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
         raise ActionError(
@@ -57,6 +66,8 @@ def parse_changed_files(raw: str) -> tuple[str, ...] | None:
             raise ActionError(
                 f"changed_files entry {shown} contains a control character"
             )
+        if not _encodable(item):
+            raise ActionError(f"changed_files entry {shown} is not encodable as UTF-8")
         if item.startswith("/"):
             raise ActionError(
                 f"changed_files entry {shown} is an absolute path; "

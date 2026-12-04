@@ -19,6 +19,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from decimal import Decimal
 from typing import Any
 from unittest import mock
 
@@ -506,7 +507,6 @@ class ValidationTest(TreeTestCase):
                     (run.status, run.annotations), (1, [f"::error::{message}"])
                 )
 
-    @unittest.expectedFailure
     def test_deeply_nested_images_input(self) -> None:
         # Fuzzing: deep nesting raised RecursionError from jqjson's
         # reader or writer instead of the documented schema error.
@@ -523,6 +523,22 @@ class ValidationTest(TreeTestCase):
         self.assertEqual(
             parse_explicit(f'[{{"name":"a","context":"a","x":{shallow}}}]')[0]["name"],
             "a",
+        )
+
+    def test_number_beyond_decimal_range(self) -> None:
+        # Review: an exponent Decimal cannot hold raised InvalidOperation
+        # from jqjson's reader instead of the documented schema error.
+        for raw in (
+            "[1e9999999999999999999]",
+            '[{"name":"a","context":"a","x":1e9999999999999999999}]',
+            '[{"name":"a","context":"a","x":-1E-9999999999999999999}]',
+        ):
+            with self.subTest(raw=raw), self.assertRaises(ActionError) as caught:
+                parse_explicit(raw)
+            self.assertEqual(str(caught.exception), EXPLICIT_SCHEMA_ERROR)
+        self.assertEqual(
+            parse_explicit('[{"name":"a","context":"a","x":1e999999999}]')[0]["x"],
+            Decimal("1E+999999999"),
         )
 
     def test_invalid_namespace(self) -> None:
