@@ -232,6 +232,36 @@ outputs:
       images the change touched, 'shared' when a file no image reads
       selected every image, 'none' when nothing was selected.
     value: ${{ steps.discover.outputs.selection_reason }}
+  extra_directories:
+    description: >
+      JSON array of the directories outside path_prefix that the
+      selected images' builds take files from: each context and each
+      local --build-context source. Relative to the repository root,
+      lexically normalised, links as written, sorted, without entries
+      beneath another entry; '[]' with path_prefix at the root.
+    value: ${{ steps.discover.outputs.extra_directories }}
+  named_dockerfiles:
+    description: >
+      JSON array of the Dockerfiles the images input names with a
+      non-empty 'dockerfile' value, for the selected images, inside
+      or outside path_prefix. Relative to the repository root and
+      sorted. A defaulted or discovered Dockerfile is not listed.
+    value: ${{ steps.discover.outputs.named_dockerfiles }}
+  inputs_known:
+    description: >
+      'true' when path_prefix, extra_directories and named_dockerfiles
+      name every directory the selected builds take files from and
+      every Dockerfile the caller named; 'false', with a notice naming
+      each cause, when build_command is set, a local build context lies
+      outside the workspace, buildx would refuse a --build-context
+      value, an oci-layout source's directory cannot be told from its
+      tag or digest, a source holds a URL only some Go releases parse,
+      a path's normalised form leads somewhere other than the build
+      reads, or normalising a path skips a symbolic link the build
+      follows, wherever that link lies. It does not
+      speak for a Dockerfile's own ignore file, nor for files handed
+      to the build through --secret or --ssh.
+    value: ${{ steps.discover.outputs.inputs_known }}
 
 runs:
   using: "composite"

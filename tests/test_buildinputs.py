@@ -8,7 +8,6 @@ from __future__ import annotations
 import json
 import shlex
 import tempfile
-import unittest
 from typing import Any
 
 from tests.support import DOCKERFILE, Run, TreeTestCase, run_action
@@ -57,7 +56,6 @@ class BuildInputsTest(TreeTestCase):
         for fragment in fragments:
             self.assertTrue(any(fragment in n for n in notices(run)), notices(run))
 
-    @unittest.expectedFailure
     def test_contexts_outside_path_prefix_are_listed(self) -> None:
         run = self.run_images(
             {
@@ -71,7 +69,6 @@ class BuildInputsTest(TreeTestCase):
         self.assertEqual(listed(run, "extra_directories"), ["lib", "shared"])
         self.assert_known(run)
 
-    @unittest.expectedFailure
     def test_oci_layout_and_remote_sources(self) -> None:
         flags = (
             f"--build-context o=oci-layout://../shared:tag@{DIGEST} "
@@ -84,7 +81,6 @@ class BuildInputsTest(TreeTestCase):
         self.assertEqual(listed(run, "extra_directories"), ["shared"])
         self.assert_known(run)
 
-    @unittest.expectedFailure
     def test_oci_layout_keeps_directory_characters(self) -> None:
         # buildx strips a digest only where one parses, and a tag after
         # the last ':', so neither '@v1' nor 'foo:bar' is a suffix.
@@ -106,7 +102,6 @@ class BuildInputsTest(TreeTestCase):
                 self.assertEqual(listed(run, "extra_directories"), [expected])
                 self.assert_known(run)
 
-    @unittest.expectedFailure
     def test_unclear_oci_layout_makes_inputs_unknown(self) -> None:
         for source in ("../cache@sha256:abc", "../a:b/c", "../x:", "../a@b@" + DIGEST):
             with self.subTest(source=source):
@@ -129,7 +124,6 @@ class BuildInputsTest(TreeTestCase):
                 )
                 self.assertEqual(listed(run, "extra_directories"), ["shared"])
 
-    @unittest.expectedFailure
     def test_list_build_flags_are_an_argument_vector(self) -> None:
         self.tree({"shared files/requirements.txt": ""})
         flags = [
@@ -154,7 +148,6 @@ class BuildInputsTest(TreeTestCase):
         )
         self.assertEqual(listed(shell, "extra_directories"), ["shared files"])
 
-    @unittest.expectedFailure
     def test_nested_and_duplicate_entries_collapse(self) -> None:
         run = self.run_images(
             {"name": "a", "context": "app", "build_flags": "--build-context l=../lib"},
@@ -168,7 +161,6 @@ class BuildInputsTest(TreeTestCase):
         )
         self.assertEqual(listed(run, "extra_directories"), ["lib"])
 
-    @unittest.expectedFailure
     def test_path_prefix_at_the_root_lists_no_directory(self) -> None:
         run = self.run_images(
             {
@@ -181,7 +173,6 @@ class BuildInputsTest(TreeTestCase):
         )
         self.assertEqual(listed(run, "extra_directories"), [])
 
-    @unittest.expectedFailure
     def test_paths_ignore_file_and_tag_file_are_not_listed(self) -> None:
         self.tree({"tags/container-tag.yaml": "tag: 1.0.0\n"})
         run = self.run_images(
@@ -198,7 +189,6 @@ class BuildInputsTest(TreeTestCase):
         self.assertEqual(listed(run, "named_dockerfiles"), ["df/Containerfile"])
         self.assert_known(run)
 
-    @unittest.expectedFailure
     def test_dockerfile_outside_context_and_path_prefix_is_known(self) -> None:
         # inputs_known speaks for directories and named Dockerfiles, not
         # for the Dockerfile's own ignore file.
@@ -209,7 +199,6 @@ class BuildInputsTest(TreeTestCase):
         self.assertEqual(listed(run, "named_dockerfiles"), ["df/Containerfile"])
         self.assert_known(run)
 
-    @unittest.expectedFailure
     def test_named_dockerfiles(self) -> None:
         run = self.run_images(
             {"name": "a", "context": "app", "dockerfile": "app/Dockerfile.alt"},
@@ -234,7 +223,6 @@ class BuildInputsTest(TreeTestCase):
         self.assertIn('"sub/app/Docker\\tfile"', run.outputs["named_dockerfiles"])
         self.assert_known(run)
 
-    @unittest.expectedFailure
     def test_discovered_images_name_no_dockerfile(self) -> None:
         run = run_action(self.workspace, path_prefix="sub")
         self.assertEqual(run.status, 0, run.stdout)
@@ -242,7 +230,6 @@ class BuildInputsTest(TreeTestCase):
         self.assertEqual(listed(run, "extra_directories"), [])
         self.assert_known(run)
 
-    @unittest.expectedFailure
     def test_build_command_makes_inputs_unknown(self) -> None:
         run = self.run_images(
             {"name": "app", "context": "../lib", "dockerfile": "app/Dockerfile"},
@@ -259,7 +246,6 @@ class BuildInputsTest(TreeTestCase):
         self.assertEqual(listed(empty, "extra_directories"), [])
         self.assert_unknown(empty, "build_command")
 
-    @unittest.expectedFailure
     def test_build_context_outside_the_workspace(self) -> None:
         with tempfile.TemporaryDirectory() as outside:
             run = self.run_images(
@@ -276,7 +262,6 @@ class BuildInputsTest(TreeTestCase):
             self.assert_unknown(run, f"app: build context '{outside}'")
         self.assertEqual(listed(run, "extra_directories"), ["lib"])
 
-    @unittest.expectedFailure
     def test_refused_build_context_values(self) -> None:
         # A refused name still reads its source, as the paths key has it.
         for flags, shown, extra in (
@@ -310,7 +295,6 @@ class BuildInputsTest(TreeTestCase):
                 )
                 self.assertEqual(listed(run, "extra_directories"), [*extra, "shared"])
 
-    @unittest.expectedFailure
     def test_image_names_buildx_takes_are_known(self) -> None:
         for name in (
             "lib:v1",
@@ -331,7 +315,6 @@ class BuildInputsTest(TreeTestCase):
                 self.assertEqual(listed(run, "extra_directories"), ["lib"])
                 self.assert_known(run)
 
-    @unittest.expectedFailure
     def test_dotdot_after_a_link_makes_inputs_unknown(self) -> None:
         (self.workspace / "link").symlink_to("common/nested")
         run = self.run_images(
@@ -341,7 +324,6 @@ class BuildInputsTest(TreeTestCase):
         self.assert_unknown(run, "app: context '../link/..'")
         self.assertEqual(listed(run, "extra_directories"), ["lib"])
 
-    @unittest.expectedFailure
     def test_path_prefix_with_dotdot_after_a_link(self) -> None:
         (self.workspace / "link").symlink_to("common/nested")
         self.tree({"common/Dockerfile": D})
@@ -356,7 +338,6 @@ class BuildInputsTest(TreeTestCase):
         self.assertEqual(none.outputs["image_count"], "0")
         self.assert_known(none)
 
-    @unittest.expectedFailure
     def test_link_without_dotdot_is_listed_as_written(self) -> None:
         (self.workspace / "link").symlink_to("common/nested")
         run = self.run_images(
@@ -365,7 +346,6 @@ class BuildInputsTest(TreeTestCase):
         self.assertEqual(listed(run, "extra_directories"), ["link"])
         self.assert_known(run)
 
-    @unittest.expectedFailure
     def test_selection_covers_the_selected_images(self) -> None:
         entries = (
             {"name": "a", "context": "../lib", "dockerfile": "app/Dockerfile"},
@@ -380,7 +360,6 @@ class BuildInputsTest(TreeTestCase):
         self.assertEqual(listed(none, "named_dockerfiles"), [])
         self.assert_known(none)
 
-    @unittest.expectedFailure
     def test_link_dropped_by_normalisation_makes_inputs_unknown(self) -> None:
         self.tree({"nested/z": "", "lib/inner/x": ""})
         (self.workspace / "link").symlink_to("nested")
@@ -423,7 +402,6 @@ class BuildInputsTest(TreeTestCase):
             "app: dockerfile '../lib/ln/../x.py' follows the symbolic link 'lib/ln'",
         )
 
-    @unittest.expectedFailure
     def test_path_prefix_dropping_a_link_makes_inputs_unknown(self) -> None:
         (self.workspace / "sub/ln").symlink_to("inner")
         run = self.run_images(
@@ -436,14 +414,12 @@ class BuildInputsTest(TreeTestCase):
             "which its normalised form 'sub' skips",
         )
 
-    @unittest.expectedFailure
     def test_notices_escape_control_characters(self) -> None:
         (self.workspace / "sub/l\tn").symlink_to("inner")
         run = self.run_images({"name": "app", "context": "l\tn/../app"})
         self.assert_unknown(run, "context 'l\\x09n/../app'")
         self.assertFalse(any("\t" in n for n in notices(run)), notices(run))
 
-    @unittest.expectedFailure
     def test_file_secret_and_ssh_leave_inputs_known(self) -> None:
         run = self.run_images(
             {
@@ -465,7 +441,6 @@ class BuildInputsTest(TreeTestCase):
         )
         self.assert_known(outside)
 
-    @unittest.expectedFailure
     def test_sources_holding_url_text_are_local(self) -> None:
         # buildx reads a URL or a git reference only from the start of a
         # source, and never from one starting './' or '../'.
@@ -537,7 +512,6 @@ class BuildInputsTest(TreeTestCase):
             ],
         )
 
-    @unittest.expectedFailure
     def test_sources_only_some_go_releases_parse_are_unknown(self) -> None:
         # Newer Go releases refuse a bracketed host that is no IPv6
         # address, over http(s) take a port from the first ':', and cap

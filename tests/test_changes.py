@@ -747,7 +747,6 @@ class InputPathsTest(TreeTestCase):
                 self.assertEqual(names(run), ["a"])
                 self.assertIn("common/lib", matrix(run)[0]["paths"])
 
-    @unittest.expectedFailure
     def test_list_build_flags_keep_each_argument(self) -> None:
         # A list is an argument vector: 'lib=common/lib files' is one
         # argument, not 'lib=common/lib' and 'files'.

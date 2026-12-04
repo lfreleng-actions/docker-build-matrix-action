@@ -12,7 +12,9 @@ configuration stem, which must match for an unchanged configuration.
 
 The action adds each image's resolved input ``paths`` to images_json,
 which the inline body never had; that key is set aside before the
-byte comparison, so everything else must still match exactly.
+byte comparison, so everything else must still match exactly. So are
+the notices behind its inputs_known output, which the body never
+emitted either.
 """
 
 from __future__ import annotations
@@ -133,6 +135,11 @@ def without_paths(images_json: str | None) -> str | None:
     return jqjson.dumps(images)
 
 
+def without_inputs_notices(annotations: list[str]) -> list[str]:
+    """Annotations minus the action's added inputs_known notices."""
+    return [a for a in annotations if not a.startswith("::notice::inputs_known: ")]
+
+
 @unittest.skipUnless(legacy_available(), "reference needs bash, jq, sha256sum and od")
 class EquivalenceTest(unittest.TestCase):
     """The action matches the inline body across layouts and lanes."""
@@ -143,7 +150,7 @@ class EquivalenceTest(unittest.TestCase):
         self.assertEqual(
             action.status, legacy.status, f"status\n{legacy.stdout}\n{action.stdout}"
         )
-        self.assertEqual(action.annotations, legacy.annotations)
+        self.assertEqual(without_inputs_notices(action.annotations), legacy.annotations)
         self.assertEqual(
             without_paths(action.outputs.get("images_json")),
             legacy.outputs.get("images_json"),

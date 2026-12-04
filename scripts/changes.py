@@ -14,12 +14,12 @@ from __future__ import annotations
 import json
 import os
 import posixpath
-import shlex
 import unicodedata
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, NamedTuple
 
 from scripts import linkpaths
+from scripts.buildcontexts import build_context_paths
 from scripts.gha import ActionError
 from scripts.graph import with_dependencies, with_dependents
 from scripts.paths import within
@@ -29,10 +29,6 @@ from scripts.tagfile import FILENAME
 if TYPE_CHECKING:
     # settings imports this module to parse changed_files.
     from scripts.settings import Settings
-
-_OCI_LAYOUT = "oci-layout://"
-# Sources buildx resolves remotely rather than from the local tree.
-_REMOTE_PREFIXES = ("target:", "git@", "github.com/")
 
 
 def parse_changed_files(raw: str) -> tuple[str, ...] | None:
@@ -83,52 +79,6 @@ def invalid_paths(images: list[Image]) -> list[str]:
             )
         )
     ]
-
-
-def _tokens(flags: object) -> list[str]:
-    items = [flags] if isinstance(flags, str) else flags
-    if not isinstance(items, list):
-        return []
-    tokens: list[str] = []
-    for item in items:
-        if not isinstance(item, str):
-            continue
-        try:
-            tokens.extend(shlex.split(item))
-        except ValueError:
-            tokens.extend(item.split())
-    return tokens
-
-
-def _local_source(source: str) -> str | None:
-    """The directory a build context source reads, if it is local."""
-    if source.startswith(_OCI_LAYOUT):
-        path = source[len(_OCI_LAYOUT) :].split("@", 1)[0]
-        head, sep, last = path.rpartition("/")
-        return head + sep + last.split(":", 1)[0]
-    # buildx reads a '.git' suffix as a Git source only on a URL, which
-    # the '://' test already covers; '../common.git' stays a directory.
-    if "://" in source or source.startswith(_REMOTE_PREFIXES):
-        return None
-    return source
-
-
-def build_context_paths(image: Image) -> list[str]:
-    """Local ``--build-context name=path`` sources in ``build_flags``."""
-    tokens = _tokens(image.get("build_flags"))
-    values: list[str] = []
-    for position, token in enumerate(tokens):
-        if token == "--build-context" and position + 1 < len(tokens):
-            values.append(tokens[position + 1])
-        elif token.startswith("--build-context="):
-            values.append(token[len("--build-context=") :])
-    paths: list[str] = []
-    for value in values:
-        _, sep, source = value.partition("=")
-        local = _local_source(source) if sep else None
-        if local:
-            paths.append(local)
-    return paths
 
 
 def _under(path: str, base: str) -> bool:

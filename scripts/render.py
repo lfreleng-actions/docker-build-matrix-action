@@ -26,6 +26,9 @@ class Resolution:
     build_id: str
     analysed: bool = False
     selection_reason: str = "all"
+    extra_directories: list[str] = field(default_factory=list)
+    named_dockerfiles: list[str] = field(default_factory=list)
+    inputs_known: bool = True
     messages: list[tuple[str, str]] = field(default_factory=list)
 
 
@@ -80,6 +83,9 @@ def outputs(settings: Settings, result: Resolution) -> dict[str, str]:
         "build_id": result.build_id,
         "source": result.source,
         "selection_reason": result.selection_reason,
+        "extra_directories": compact(result.extra_directories),
+        "named_dockerfiles": compact(result.named_dockerfiles),
+        "inputs_known": "true" if result.inputs_known else "false",
     }
 
 
