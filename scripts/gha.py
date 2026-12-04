@@ -36,7 +36,12 @@ def log(message: str) -> None:
     smuggle one in. Line breaks and other control characters are
     therefore shown as visible escapes.
     """
-    print("".join(_visible(char) for char in message), flush=True)
+    print(visible(message), flush=True)
+
+
+def visible(text: str) -> str:
+    """Text with line breaks and other control characters as escapes."""
+    return "".join(_visible(char) for char in text)
 
 
 def _visible(char: str) -> str:

@@ -19,7 +19,7 @@ import re
 import sys
 import traceback
 
-from scripts import changes, gha, linkpaths, render, tagfile
+from scripts import buildinputs, changes, gha, linkpaths, render, tagfile
 from scripts.buildid import build_id
 from scripts.discovery import PROJECT_CONTEXTS, discover, project_name
 from scripts.dockerfile import build_arg_values, references
@@ -370,6 +370,14 @@ def resolve(settings: Settings, workspace: str = ".") -> Resolution:
         # Only the images being built: an unselected image's tag file
         # has no bearing on this run.
         ordered = [tagfile.with_tag(workspace, root, image) for image in ordered]
+    inputs = buildinputs.collect(
+        ordered,
+        settings.path_prefix,
+        bool(settings.images),
+        settings.build_command,
+        workspace,
+        messages,
+    )
 
     return Resolution(
         images=ordered,
@@ -382,6 +390,9 @@ def resolve(settings: Settings, workspace: str = ".") -> Resolution:
         build_id=build_id(settings.id_fields()),
         analysed=sub_deps is not None,
         selection_reason=reason,
+        extra_directories=inputs.extra_directories,
+        named_dockerfiles=inputs.named_dockerfiles,
+        inputs_known=inputs.known,
         messages=messages,
     )
 

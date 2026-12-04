@@ -68,6 +68,9 @@ class OutputContractTest(TreeTestCase):
                 "build_id",
                 "source",
                 "selection_reason",
+                "extra_directories",
+                "named_dockerfiles",
+                "inputs_known",
             },
         )
         self.assertEqual(run.outputs["image_count"], "3")

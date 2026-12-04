@@ -736,7 +736,7 @@ class InputPathsTest(TreeTestCase):
             "--build-context lib=common/lib",
             "--build-context=lib=./common/lib/",
             ["--build-context", "lib=common/lib"],
-            "--build-context lib=oci-layout://common/lib:v1@sha256:abc",
+            "--build-context lib=oci-layout://common/lib:v1@sha256:" + "0" * 64,
         ):
             with self.subTest(flags=flags):
                 images: list[dict[str, Any]] = [
@@ -746,6 +746,26 @@ class InputPathsTest(TreeTestCase):
                 run = self.run_images(images, "common/lib/x")
                 self.assertEqual(names(run), ["a"])
                 self.assertIn("common/lib", matrix(run)[0]["paths"])
+
+    def test_list_build_flags_keep_each_argument(self) -> None:
+        # A list is an argument vector: 'lib=common/lib files' is one
+        # argument, not 'lib=common/lib' and 'files'.
+        self.tree({"common/lib files/x": ""})
+        images: list[dict[str, Any]] = [
+            {
+                "name": "a",
+                "context": "a",
+                "build_flags": ["--build-context", "lib=common/lib files"],
+            },
+            {"name": "b", "context": "b"},
+        ]
+        run = self.run_images(images, "common/lib files/x")
+        self.assertEqual(names(run), ["a"])
+        self.assertEqual(
+            matrix(run)[0]["paths"], ["a", "a/Dockerfile", "common/lib files"]
+        )
+        missed = self.run_images(images, "common/lib/x")
+        self.assertEqual(missed.outputs["selection_reason"], "shared")
 
     def test_symlinked_dockerfile_matches_its_target(self) -> None:
         (self.workspace / "alias.Dockerfile").symlink_to("b/Dockerfile")
