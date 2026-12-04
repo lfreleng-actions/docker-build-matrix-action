@@ -110,7 +110,6 @@ class ReferencesTest(unittest.TestCase):
         self.assertEqual(expand("${A:-${UNSET}}", {"A": "a"}), "a")
         self.assertEqual(expand("${A:-${UNSET}}", {}), "")
 
-    @unittest.expectedFailure
     def test_runaway_nesting_is_unresolved(self) -> None:
         # Fuzzing: 2,000 nested defaults raised RecursionError, from
         # expand and from a FROM line through references.
@@ -127,7 +126,6 @@ class ReferencesTest(unittest.TestCase):
         found = references(text, {}, "", "linux/amd64")
         self.assertEqual((found.images, found.unresolved), ([], ["${BASE:-fallback}"]))
 
-    @unittest.expectedFailure
     def test_unresolvable_arg_default_stays_unresolved(self) -> None:
         # Review: an ARG whose default cannot be evaluated was dropped,
         # so a FROM reading it resolved to an image the build never

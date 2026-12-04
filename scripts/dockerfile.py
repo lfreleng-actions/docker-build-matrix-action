@@ -247,6 +247,7 @@ def _stages(
     stages: list[_Stage] = []
     names: dict[str, int] = {}
     variables: dict[str, str] = dict(seed)
+    unknown: set[str] = set()  # ARGs with a default docker build rejects
     # BuildKit's scanner splits physical lines on LF alone and trims
     # trailing CRs; splitlines() would also split on VT, FF, NEL and
     # U+2028, turning argument text into fake instructions.
@@ -264,7 +265,7 @@ def _stages(
         mount, docker build pulls it as an image.
         """
         if expands:
-            image = expand(raw, variables, escape)
+            image = expand(raw, variables, escape, unknown)
         else:
             image = None if "$" in raw else raw
         # An empty result (FROM ${UNSET}) cannot be built, so it is
@@ -287,10 +288,14 @@ def _stages(
             for name, default in _arg_declarations(arguments, escape):
                 if name in build_args:
                     variables[name] = build_args[name]
+                    unknown.discard(name)
                 elif default is not None:
-                    resolved = expand(default, variables, escape)
-                    if resolved is not None:
+                    resolved = expand(default, variables, escape, unknown)
+                    if resolved is None:
+                        unknown.add(name)
+                    else:
                         variables[name] = resolved
+                        unknown.discard(name)
         elif keyword == "FROM":
             tokens = arguments.split()
             while tokens and tokens[0].startswith("--"):
