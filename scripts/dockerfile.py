@@ -274,9 +274,14 @@ def _stages(
             stage.unresolved.append(raw)
             return
         lowered = image.lower()
-        if numeric_stage and image.isdigit():
-            if int(image) < len(stages) - 1:
-                stage.parents.append(int(image))
+        # Like Go's strconv.Atoi, only ASCII digits make a number: "²"
+        # passes isdigit() yet names an image. int() refuses over 4,300
+        # digits, so compare lengths first; so long an index is out of
+        # range anyway.
+        if numeric_stage and image.isascii() and image.isdigit():
+            index = image.lstrip("0") or "0"
+            if len(index) <= len(str(len(stages))) and int(index) < len(stages) - 1:
+                stage.parents.append(int(index))
         elif lowered in names:
             stage.parents.append(names[lowered])
         elif lowered != "scratch":
@@ -379,7 +384,8 @@ def references(
     for spec in targets(platforms, builder):
         platform = resolve_platform(spec)
         if platform is None:
-            found.unresolved.append(f"platform {spec}")
+            if f"platform {spec}" not in found.unresolved:
+                found.unresolved.append(f"platform {spec}")
             continue
         automatic = automatic_arguments(platform, stage, builder)
         # docker build: an explicit build arg overrides an automatic
@@ -387,8 +393,12 @@ def references(
         # which _stages applies.
         seed = {**automatic, **{k: v for k, v in build_args.items() if k in automatic}}
         images, unresolved = _references_for(text, build_args, target, seed)
-        found.images += [image for image in images if image not in found.images]
-        found.unresolved += [raw for raw in unresolved if raw not in found.unresolved]
+        # Each reference once, in first-seen order, across stages and
+        # platforms alike.
+        found.images += [i for i in dict.fromkeys(images) if i not in found.images]
+        found.unresolved += [
+            raw for raw in dict.fromkeys(unresolved) if raw not in found.unresolved
+        ]
     return found
 
 

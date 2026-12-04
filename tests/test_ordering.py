@@ -151,6 +151,20 @@ class ReferencesTest(unittest.TestCase):
         text = "ARG BASE=${X:?}\nARG BASE\nFROM ${BASE:-fb}\n"
         self.assertEqual(refs(text).unresolved, ["${BASE:-fb}"])
 
+    def test_reference_in_two_stages_appears_once(self) -> None:
+        # Fuzzing: an image or unresolved word that two reachable stages
+        # name came back once per stage, so its warning repeated.
+        text = "ARG V=base\nFROM ${V} AS build\nFROM build\nCOPY --from=base / /\n"
+        found = references(text, {}, "", "linux/amd64")
+        self.assertEqual((found.images, found.unresolved), (["base"], []))
+        text = "FROM ${U} AS a\nFROM ${U}\nCOPY --from=a / /\n"
+        found = references(text, {}, "", "linux/amd64")
+        self.assertEqual((found.images, found.unresolved), ([], ["${U}"]))
+
+    def test_invalid_platform_listed_twice_appears_once(self) -> None:
+        found = references("FROM alpine\n", {}, "", "*,linux/amd64,*")
+        self.assertEqual((found.images, found.unresolved), (["alpine"], ["platform *"]))
+
     def test_parameter_names_as_buildkit_reads_them(self) -> None:
         # docker build: ARG 1=... then FROM $1, and ${12}, both build.
         v = {"1": "base", "12": "twelve", "ÄRG": "umlaut", "a_1": "x"}
@@ -457,6 +471,15 @@ class ReferencesTest(unittest.TestCase):
     def test_numeric_from_follows_the_stage(self) -> None:
         text = "FROM early:1\nFROM unused:1\nFROM late:1\nCOPY --from=0 / /\n"
         self.assertEqual(self.refs(text), ["early:1", "late:1"])
+
+    def test_numeric_from_beyond_ascii_or_int_limit(self) -> None:
+        # Fuzzing: "²" passed isdigit() and long numbers exceeded int()'s
+        # digit limit, so both raised ValueError.
+        self.assertEqual(self.refs("FROM a\nCOPY --from=\u00b2 / /\n"), ["a", "\u00b2"])
+        for number in ("9" * 5000, "0" * 5000 + "1", "0" * 5000):
+            text = f"FROM a\nFROM b\nCOPY --from={number} / /\n"
+            expected = ["b"] if number.strip("0") else ["a", "b"]
+            self.assertEqual(self.refs(text), expected, number[-8:])
 
     def test_unknown_target_keeps_every_stage(self) -> None:
         text = "FROM a:1 AS one\nFROM b:1 AS two\n"
