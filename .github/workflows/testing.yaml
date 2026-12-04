@@ -211,6 +211,19 @@ jobs:
           path_prefix: test-docker-monorepo
           changed_files: '["test-docker-monorepo/base-alpine/Dockerfile"]'
 
+      # The build context lies outside path_prefix, in this action's
+      # own checkout, and the Dockerfile is named rather than defaulted.
+      - name: "Report build inputs outside path_prefix"
+        id: inputs
+        uses: $/
+        with:
+          path_prefix: test-docker-monorepo
+          images: >-
+            [{"name": "util-echo", "context": "util-echo",
+              "dockerfile": "util-echo/Dockerfile",
+              "build_flags": "--build-context tools=../scripts"},
+             {"name": "base-alpine", "context": "base-alpine"}]
+
       - name: "Validate outputs"
         shell: bash
         env:
@@ -221,6 +234,11 @@ jobs:
           LEAF_NAMES: ${{ steps.changed_leaf.outputs.image_names }}
           LEAF_REASON: ${{ steps.changed_leaf.outputs.selection_reason }}
           BASE_NAMES: ${{ steps.changed_base.outputs.image_names }}
+          EXTRA_DIRS: ${{ steps.inputs.outputs.extra_directories }}
+          NAMED: ${{ steps.inputs.outputs.named_dockerfiles }}
+          KNOWN: ${{ steps.inputs.outputs.inputs_known }}
+          DEFAULT_EXTRA_DIRS: ${{ steps.default.outputs.extra_directories }}
+          DEFAULT_NAMED: ${{ steps.default.outputs.named_dockerfiles }}
         run: |
           # Validate outputs
           set -euo pipefail
@@ -238,6 +256,12 @@ jobs:
           check "leaf change" "${LEAF_NAMES}" "util-echo"
           check "leaf change reason" "${LEAF_REASON}" "changed"
           check "base change" "${BASE_NAMES}" "base-alpine chain-child"
+          check "extra directories" "${EXTRA_DIRS}" '["scripts"]'
+          check "named Dockerfiles" "${NAMED}" \
+            '["test-docker-monorepo/util-echo/Dockerfile"]'
+          check "inputs known" "${KNOWN}" "true"
+          check "discovered extra directories" "${DEFAULT_EXTRA_DIRS}" "[]"
+          check "discovered named Dockerfiles" "${DEFAULT_NAMED}" "[]"
           echo "Monorepo outputs validated ✅"
 
       - name: "Build images in the resolved order"
