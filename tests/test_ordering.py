@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import unittest
 
-from scripts.dockerfile import build_arg_values, references
+from scripts.dockerfile import References, build_arg_values, references
 from scripts.expand import expand
 from scripts.gha import ActionError
 from scripts.graph import (
@@ -109,6 +109,61 @@ class ReferencesTest(unittest.TestCase):
         # An unused word needs no value, as in BuildKit.
         self.assertEqual(expand("${A:-${UNSET}}", {"A": "a"}), "a")
         self.assertEqual(expand("${A:-${UNSET}}", {}), "")
+
+    def test_runaway_nesting_is_unresolved(self) -> None:
+        # Fuzzing: 2,000 nested defaults raised RecursionError, from
+        # expand and from a FROM line through references.
+        def nested(depth: int) -> str:
+            return "${A:-" * depth + "x" + "}" * depth
+
+        self.assertEqual(expand(nested(50), {}), "x")
+        self.assertIsNone(expand(nested(2000), {}))
+        found = references(f"FROM {nested(2000)}\n", {}, "", "linux/amd64")
+        self.assertEqual((found.images, found.unresolved), ([], [nested(2000)]))
+        # Review: in a global ARG default the nesting must leave BASE
+        # unresolved, not unset for FROM to fall back past it.
+        text = f"ARG BASE={nested(2000)}\nFROM ${{BASE:-fallback}}\n"
+        found = references(text, {}, "", "linux/amd64")
+        self.assertEqual((found.images, found.unresolved), ([], ["${BASE:-fallback}"]))
+
+    def test_unresolvable_arg_default_stays_unresolved(self) -> None:
+        # Review: an ARG whose default cannot be evaluated was dropped,
+        # so a FROM reading it resolved to an image the build never
+        # pulls. docker build fails on such a default.
+        def refs(text: str, build_args: dict[str, str] | None = None) -> References:
+            return references(text, build_args or {}, "", "linux/amd64")
+
+        for use in ("$BASE", "${BASE}", "${BASE:-fb}", "${BASE-fb}", "${BASE:+x}"):
+            found = refs(f"ARG BASE=${{X:?unset}}\nFROM {use}\n")
+            self.assertEqual((found.images, found.unresolved), ([], [use]), use)
+        # It taints an ARG defined from it, and nothing that ignores it.
+        text = "ARG BASE=${X:?}\nARG B2=${BASE}\nFROM ${B2:-fb} AS one\nFROM b\n"
+        found = references(text, {}, "", "linux/amd64")
+        self.assertEqual((found.images, found.unresolved), (["b"], []))
+        found = references(text, {}, "one", "linux/amd64")
+        self.assertEqual((found.images, found.unresolved), ([], ["${B2:-fb}"]))
+        # A build argument or a later resolvable default replaces it.
+        text = "ARG BASE=${X:?}\nFROM ${BASE:-fb}\n"
+        self.assertEqual(refs(text, {"BASE": "img"}).images, ["img"])
+        text = "ARG BASE=${X:?}\nARG BASE=img\nFROM ${BASE:-fb}\n"
+        self.assertEqual(refs(text).images, ["img"])
+        # Redeclared without a default, it stays unresolved.
+        text = "ARG BASE=${X:?}\nARG BASE\nFROM ${BASE:-fb}\n"
+        self.assertEqual(refs(text).unresolved, ["${BASE:-fb}"])
+
+    def test_reference_in_two_stages_appears_once(self) -> None:
+        # Fuzzing: an image or unresolved word that two reachable stages
+        # name came back once per stage, so its warning repeated.
+        text = "ARG V=base\nFROM ${V} AS build\nFROM build\nCOPY --from=base / /\n"
+        found = references(text, {}, "", "linux/amd64")
+        self.assertEqual((found.images, found.unresolved), (["base"], []))
+        text = "FROM ${U} AS a\nFROM ${U}\nCOPY --from=a / /\n"
+        found = references(text, {}, "", "linux/amd64")
+        self.assertEqual((found.images, found.unresolved), ([], ["${U}"]))
+
+    def test_invalid_platform_listed_twice_appears_once(self) -> None:
+        found = references("FROM alpine\n", {}, "", "*,linux/amd64,*")
+        self.assertEqual((found.images, found.unresolved), (["alpine"], ["platform *"]))
 
     def test_parameter_names_as_buildkit_reads_them(self) -> None:
         # docker build: ARG 1=... then FROM $1, and ${12}, both build.
@@ -416,6 +471,15 @@ class ReferencesTest(unittest.TestCase):
     def test_numeric_from_follows_the_stage(self) -> None:
         text = "FROM early:1\nFROM unused:1\nFROM late:1\nCOPY --from=0 / /\n"
         self.assertEqual(self.refs(text), ["early:1", "late:1"])
+
+    def test_numeric_from_beyond_ascii_or_int_limit(self) -> None:
+        # Fuzzing: "²" passed isdigit() and long numbers exceeded int()'s
+        # digit limit, so both raised ValueError.
+        self.assertEqual(self.refs("FROM a\nCOPY --from=\u00b2 / /\n"), ["a", "\u00b2"])
+        for number in ("9" * 5000, "0" * 5000 + "1", "0" * 5000):
+            text = f"FROM a\nFROM b\nCOPY --from={number} / /\n"
+            expected = ["b"] if number.strip("0") else ["a", "b"]
+            self.assertEqual(self.refs(text), expected, number[-8:])
 
     def test_unknown_target_keeps_every_stage(self) -> None:
         text = "FROM a:1 AS one\nFROM b:1 AS two\n"

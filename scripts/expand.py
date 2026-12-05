@@ -19,7 +19,7 @@ under ``?``, which BuildKit fails on.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 
 # BuildKit's isSpecialParam: each stands alone as a one-character name.
 _SPECIAL = frozenset("@*#?-$!0")
@@ -59,15 +59,23 @@ class _Unresolvable(Exception):
     """Raised when a value cannot be known before the build."""
 
 
-def expand(value: str, variables: Mapping[str, str], escape: str = "\\") -> str | None:
+def expand(
+    value: str,
+    variables: Mapping[str, str],
+    escape: str = "\\",
+    unknown: Collection[str] = (),
+) -> str | None:
     """Expand ``value``, or return None if any part is unresolvable.
 
     ``escape`` is the Dockerfile's escape token (``\\`` or a backtick),
     which BuildKit's lexer uses for every escape outside patterns.
+    Nesting too deep for the interpreter's stack is unresolvable too,
+    and so is any reference to a name in ``unknown``, whose value
+    cannot be known.
     """
     try:
-        return _Scanner(value, variables, escape=escape).text()
-    except _Unresolvable:
+        return _Scanner(value, variables, escape=escape, unknown=unknown).text()
+    except (_Unresolvable, RecursionError):
         return None
 
 
@@ -206,9 +214,11 @@ class _Scanner:
         variables: Mapping[str, str],
         raw_escapes: bool = False,
         escape: str = "\\",
+        unknown: Collection[str] = (),
     ) -> None:
         self.source = source
         self.variables = variables
+        self.unknown = unknown
         # Pattern words keep their escapes for the pattern converter.
         self.raw_escapes = raw_escapes
         self.escape = escape
@@ -287,9 +297,16 @@ class _Scanner:
                 return
         raise _Unresolvable("unterminated quote")
 
+    def _value(self, name: str) -> str | None:
+        """``name``'s value, or None when unset."""
+        if name in self.unknown:
+            raise _Unresolvable(f"{name} cannot be evaluated")
+        return self.variables.get(name)
+
     def _lookup(self, name: str) -> str:
         # BuildKit expands an unset variable to an empty string.
-        return self.variables.get(name, "")
+        value = self._value(name)
+        return "" if value is None else value
 
     def _raw_until(self, stops: str) -> str:
         """Raw text up to a stop character outside any nested ``${...}``
@@ -319,7 +336,9 @@ class _Scanner:
         raise _Unresolvable("missing '}'")
 
     def _word(self, raw: str, raw_escapes: bool = False) -> str:
-        return _Scanner(raw, self.variables, raw_escapes, self.escape).text()
+        return _Scanner(
+            raw, self.variables, raw_escapes, self.escape, self.unknown
+        ).text()
 
     def _dollar(self) -> str:
         self.pos += 1
@@ -353,7 +372,7 @@ class _Scanner:
         return self._modify(name, op, null_is_unset, self._raw_until("}"))
 
     def _modify(self, name: str, op: str, null_is_unset: bool, raw: str) -> str:
-        value = self.variables.get(name)
+        value = self._value(name)
         present = value is not None and not (null_is_unset and value == "")
         if op == "-":
             return value if present and value is not None else self._word(raw)

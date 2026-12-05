@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from typing import Any
 
+from scripts.changes import parse_changed_files
+from scripts.gha import ActionError
 from tests.support import DOCKERFILE, Run, TreeTestCase, run_action
 
 D = DOCKERFILE
@@ -958,6 +960,24 @@ class RefusalTest(TreeTestCase):
                 self.assertEqual(len(errors), 1, run.annotations)
                 self.assertIn("changed_files", errors[0])
                 self.assertNotIn("images_json", run.outputs)
+
+    def test_lone_surrogate_is_refused(self) -> None:
+        # Fuzzing: a lone surrogate passed the control character check
+        # and crashed the action when a notice printed the path.
+        with self.assertRaisesRegex(ActionError, "UTF-8"):
+            parse_changed_files('["a\\ud800b"]')
+        self.assertEqual(parse_changed_files('["a\\u00e9\\ud83d\\ude00"]'), ("aé😀",))
+        self.tree(MONOREPO)
+        run = run_action(self.workspace, changed_files='["a\\ud800b"]')
+        self.assertEqual(run.status, 1, run.stdout)
+        self.assertIn("UTF-8", run.annotations[0])
+
+    def test_deeply_nested_json_is_refused(self) -> None:
+        # Fuzzing: on Python 3.13 and earlier, deep nesting raised
+        # RecursionError from json.loads instead of ActionError.
+        for depth in (1000, 100000):
+            with self.subTest(depth=depth), self.assertRaises(ActionError):
+                parse_changed_files("[" * depth + "]" * depth)
 
     def test_select_dependents_is_a_strict_boolean(self) -> None:
         self.tree(MONOREPO)

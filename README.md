@@ -652,6 +652,31 @@ The equivalence tests need `bash`, `jq`, `sha256sum` and `od`, and skip
 when those are missing; the number-literal cases also need `jq` 1.7
 or later, as on `ubuntu-latest`.
 
+#### Fuzzing
+
+Three [Atheris] harnesses under `fuzz/` check the parsers that read
+untrusted text against their documented contracts:
+
+- `fuzz_tagfile.py`: the `container-tag.yaml` parser
+- `fuzz_dockerfile.py`: Dockerfile references and `${...}` expansion
+- `fuzz_inputs.py`: the `changed_files` and `images` JSON inputs
+
+Each one checks properties every result must have and, for an input
+planted from the fuzzed bytes, the exact value it must return. Run
+one from the repository root, with Atheris installed
+(`pip install atheris`, on a CPython release it supports; the
+project does not depend on it):
+
+```bash
+python fuzz/fuzz_tagfile.py -max_total_time=60   # fuzz from built-in seeds
+python fuzz/fuzz_tagfile.py crash-input          # replay one input
+```
+
+Without Atheris, `tests/test_fuzz.py` replays every seed through each
+harness and proves each check can fail, as part of the suite above.
+
+[Atheris]: https://github.com/google/atheris
+
 [docker-workflows]: https://github.com/lfreleng-actions/docker-workflows
 [docker-workflows#29]: https://github.com/lfreleng-actions/docker-workflows/issues/29
 [docker-workflows#92]: https://github.com/lfreleng-actions/docker-workflows/pull/92

@@ -18,6 +18,7 @@ Two ``jq`` details matter and are easy to lose in translation:
 from __future__ import annotations
 
 import re
+from decimal import InvalidOperation
 from typing import Any
 
 from scripts import jqjson
@@ -80,9 +81,11 @@ def parse_explicit(raw: str) -> list[Image]:
         data = jqjson.loads(raw)
         # The outputs re-serialise this, so it must survive as JSON
         # text; encoding refuses a lone surrogate ("\ud800"), which jq
-        # rejects too.
+        # rejects too. Nesting too deep for the interpreter's stack
+        # fails the same way, as does a number whose exponent Decimal
+        # cannot hold (1e9999999999999999999).
         jqjson.dumps(data).encode("utf-8")
-    except ValueError:
+    except (ValueError, RecursionError, InvalidOperation):
         data = None
     if not (
         isinstance(data, list) and data and all(_valid_entry(item) for item in data)
