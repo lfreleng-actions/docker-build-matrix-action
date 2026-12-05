@@ -512,6 +512,29 @@ class BuildInputsTest(TreeTestCase):
             ],
         )
 
+    def test_github_shorthand_needs_the_exact_host(self) -> None:
+        # buildkit takes the 'github.com/org/repo' shorthand only where
+        # 'github.com' is the whole text before the first '/'.
+        local = [
+            "github.com",
+            "GitHub.com/org/repo",
+            "github.comx/org/repo",
+            "github.com.example.org/org/repo",
+            "xgithub.com/org/repo",
+            "vendor/github.com/org/repo",
+        ]
+        remote = ["github.com/", "github.com/org/repo", "github.com//org"]
+        flags: list[str] = []
+        for number, source in enumerate(local + remote):
+            flags += ["--build-context", f"c{number}={source}"]
+        run = self.run_images({"name": "app", "context": "app", "build_flags": flags})
+        self.assertEqual(listed(run, "extra_directories"), [])
+        self.assert_known(run)
+        self.assertEqual(
+            json.loads(run.outputs["images_json"])[0]["paths"],
+            ["app", "app/Dockerfile", *local],
+        )
+
     def test_sources_only_some_go_releases_parse_are_unknown(self) -> None:
         # Newer Go releases refuse a bracketed host that is no IPv6
         # address, over http(s) take a port from the first ':', and cap

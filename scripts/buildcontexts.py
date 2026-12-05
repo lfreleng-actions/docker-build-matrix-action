@@ -88,6 +88,9 @@ def _git_reference(source: str) -> bool | None:
     text follows, and reads a scheme only at the very start, so
     '../assets/http://cache' and 'assets/http://cache' are directories.
     Over http(s) it wants a '.git' path; '../common.git' is a directory.
+    The deprecated 'github.com/org/repo' shorthand it takes only where
+    the text before the first '/' is 'github.com' exactly, so
+    'GitHub.com/org' and 'github.com.example.org/org' are directories.
     A URL Go's url.Parse refuses, such as 'HTTP://[cache',
     'ssh://cache:bad/repo' or 'git://cache%zz/repo', it refuses too,
     as it does an SCP-style source with a query Go refuses (see
@@ -96,7 +99,8 @@ def _git_reference(source: str) -> bool | None:
     """
     if source.startswith(("./", "../")):
         return False
-    if source.startswith("github.com/"):
+    host, slash, _ = source.partition("/")
+    if slash and host == "github.com":
         return gourl.parse(source).parses
     scheme = _SCHEME.match(source)
     if scheme is None:
