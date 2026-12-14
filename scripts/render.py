@@ -45,13 +45,13 @@ def matrix_entries(settings: Settings, result: Resolution) -> list[dict[str, Any
     """
     prefix = settings.path_prefix or "."
     level_of = {name: n for n, stage in enumerate(result.levels) for name in stage}
-    entries = []
+    entries: list[dict[str, Any]] = []
     for index, (image, depends_on) in enumerate(
         zip(result.images, result.depends_on, strict=True)
     ):
         name = image["name"]
         dockerfile = dockerfile_of(image)
-        entry = dict(image)
+        entry: dict[str, Any] = dict(image)
         entry.update(
             name=name,
             context=image["context"],

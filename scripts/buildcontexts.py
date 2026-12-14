@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import shlex
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 from scripts import gourl, imagename
 from scripts.spec import Image
@@ -42,7 +42,7 @@ def _tokens(flags: object) -> list[str]:
             return flags.split()
     if not isinstance(flags, list):
         return []
-    return [item for item in flags if isinstance(item, str)]
+    return [item for item in cast(list[object], flags) if isinstance(item, str)]
 
 
 def _layout_directory(reference: str) -> str | None:

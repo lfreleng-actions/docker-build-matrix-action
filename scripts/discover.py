@@ -356,7 +356,7 @@ def resolve(settings: Settings, workspace: str = ".") -> Resolution:
     indices, reason = _select(settings, images, deps, messages, scope)
     subset = [images[i] for i in indices]
     sub_deps = _restrict(deps, indices)
-    names = [image["name"] for image in subset]
+    names: list[str] = [str(image["name"]) for image in subset]
 
     if settings.order == "dependencies" and sub_deps is not None:
         order = topological_order(names, sub_deps)

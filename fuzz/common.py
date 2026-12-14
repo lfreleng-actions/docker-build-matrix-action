@@ -15,7 +15,7 @@ import io
 import os
 import tempfile
 from collections.abc import Callable, Iterable, Sequence
-from typing import TypeVar
+from typing import TypeVar, cast
 
 from scripts import gha
 from scripts.gha import ActionError
@@ -59,11 +59,17 @@ def same(left: object, right: object) -> bool:
     if type(left) is not type(right):
         return False
     if isinstance(left, dict) and isinstance(right, dict):
-        return list(left) == list(right) and all(
-            same(left[key], right[key]) for key in left
+        left_dict = cast(dict[object, object], left)
+        right_dict = cast(dict[object, object], right)
+        return list(left_dict) == list(right_dict) and all(
+            same(left_dict[key], right_dict[key]) for key in left_dict
         )
     if isinstance(left, list | tuple) and isinstance(right, list | tuple):
-        return len(left) == len(right) and all(map(same, left, right))
+        left_items = cast(list[object] | tuple[object, ...], left)
+        right_items = cast(list[object] | tuple[object, ...], right)
+        return len(left_items) == len(right_items) and all(
+            map(same, left_items, right_items)
+        )
     return left == right
 
 
