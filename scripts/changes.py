@@ -16,7 +16,7 @@ import os
 import posixpath
 import unicodedata
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, TypeGuard, cast
 
 from scripts import linkpaths
 from scripts.buildcontexts import build_context_paths
@@ -40,15 +40,21 @@ def _encodable(text: str) -> bool:
     return True
 
 
+def _string_list(value: object) -> TypeGuard[list[str]]:
+    return isinstance(value, list) and all(
+        isinstance(item, str) for item in cast(list[object], value)
+    )
+
+
 def parse_changed_files(raw: str) -> tuple[str, ...] | None:
     """The changed_files input, normalised; None when it is unset."""
     if not raw.strip():
         return None
     try:
-        data = json.loads(raw)
+        data: object = json.loads(raw)
     except (ValueError, RecursionError):
         data = None
-    if not isinstance(data, list) or not all(isinstance(item, str) for item in data):
+    if not _string_list(data):
         raise ActionError(
             "changed_files must be a JSON array of strings: paths relative "
             "to the repository root"
@@ -82,13 +88,7 @@ def invalid_paths(images: list[Image]) -> list[str]:
     return [
         image["name"]
         for image in images
-        if not (
-            image.get("paths") is None
-            or (
-                isinstance(image["paths"], list)
-                and all(isinstance(item, str) for item in image["paths"])
-            )
-        )
+        if not (image.get("paths") is None or _string_list(image.get("paths")))
     ]
 
 

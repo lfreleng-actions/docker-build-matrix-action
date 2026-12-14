@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 from dataclasses import dataclass
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -162,7 +162,7 @@ def jq_keeps_number_literals() -> bool:
 
 
 @contextlib.contextmanager
-def workspace(files: Mapping[str, str]) -> Iterator[pathlib.Path]:
+def workspace(files: Mapping[str, str]) -> Generator[pathlib.Path, None, None]:
     """A scratch workspace holding ``files``, removed on exit."""
     with tempfile.TemporaryDirectory() as scratch:
         root = pathlib.Path(scratch)

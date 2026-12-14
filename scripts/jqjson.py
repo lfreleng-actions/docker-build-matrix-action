@@ -58,10 +58,18 @@ def _array(value: list[Any] | tuple[Any, ...]) -> str:
     return "[" + ",".join(dumps(item) for item in value) + "]"
 
 
+def _null(_: object) -> str:
+    return "null"
+
+
+def _boolean(value: object) -> str:
+    return "true" if value else "false"
+
+
 # bool precedes int, which it subclasses; lookup walks the MRO.
 _WRITERS: dict[type, Any] = {
-    type(None): lambda _: "null",
-    bool: lambda value: "true" if value else "false",
+    type(None): _null,
+    bool: _boolean,
     Decimal: _decimal,
     int: str,
     str: _string,

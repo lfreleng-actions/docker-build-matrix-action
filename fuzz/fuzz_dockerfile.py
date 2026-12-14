@@ -51,7 +51,6 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from fuzz import common
 from fuzz.common import require
-from scripts import platforms
 from scripts.dockerfile import References, references
 from scripts.expand import expand
 
@@ -155,7 +154,7 @@ def check_planted_expand(expected: str, result: object) -> None:
 def _fields(text: str) -> tuple[str, str, str, str, dict[str, str]]:
     parts = text.split(SEPARATOR)
     parts += [""] * (4 - len(parts))
-    build_args = {}
+    build_args: dict[str, str] = {}
     for pair in parts[4:]:
         key, sep, value = pair.partition("=")
         if sep:
@@ -169,7 +168,7 @@ def check(data: bytes) -> None:
     text = data.decode("utf-8", errors="replace")
     dockerfile, target, specs, builder, build_args = _fields(text)
     escape = "`" if data[:1] == b"`" else "\\"
-    with mock.patch.object(platforms._host, "machine", return_value="x86_64"):
+    with mock.patch("scripts.platforms._host.machine", return_value="x86_64"):
         found = references(dockerfile, build_args, target, specs, builder)
         again = references(dockerfile, build_args, target, specs, builder)
     check_references(found, again)

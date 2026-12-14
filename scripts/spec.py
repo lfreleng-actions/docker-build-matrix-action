@@ -18,8 +18,9 @@ Two ``jq`` details matter and are easy to lose in translation:
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from decimal import InvalidOperation
-from typing import Any
+from typing import Any, TypeGuard, cast
 
 from scripts import jqjson
 from scripts.gha import ActionError
@@ -51,34 +52,43 @@ def _absent(value: object) -> bool:
     return value is None or value is False
 
 
-def _optional_string(entry: Image, key: str) -> bool:
+def _optional_string(entry: Mapping[str, object], key: str) -> bool:
     value = entry.get(key)
     return _absent(value) or isinstance(value, str)
 
 
-def _valid_entry(entry: object) -> bool:
+def _valid_entry(entry: object) -> TypeGuard[Image]:
     if not isinstance(entry, dict):
         return False
-    if not isinstance(entry.get("name"), str):
+    fields = cast(dict[str, object], entry)
+    if not isinstance(fields.get("name"), str):
         return False
-    if not isinstance(entry.get("context"), str):
+    if not isinstance(fields.get("context"), str):
         return False
     if not (
-        _optional_string(entry, "dockerfile") and _optional_string(entry, "target")
+        _optional_string(fields, "dockerfile") and _optional_string(fields, "target")
     ):
         return False
-    build_args = entry.get("build_args")
+    build_args = fields.get("build_args")
     if _absent(build_args):
         return True
     return isinstance(build_args, list) and all(
-        isinstance(arg, str) for arg in build_args
+        isinstance(arg, str) for arg in cast(list[object], build_args)
+    )
+
+
+def _image_list(value: object) -> TypeGuard[list[Image]]:
+    return (
+        isinstance(value, list)
+        and len(cast(list[object], value)) > 0
+        and all(_valid_entry(item) for item in cast(list[object], value))
     )
 
 
 def parse_explicit(raw: str) -> list[Image]:
     """Parse and schema-check the caller's explicit ``images`` input."""
     try:
-        data = jqjson.loads(raw)
+        data: object = jqjson.loads(raw)
         # The outputs re-serialise this, so it must survive as JSON
         # text; encoding refuses a lone surrogate ("\ud800"), which jq
         # rejects too. Nesting too deep for the interpreter's stack
@@ -87,9 +97,7 @@ def parse_explicit(raw: str) -> list[Image]:
         jqjson.dumps(data).encode("utf-8")
     except (ValueError, RecursionError, InvalidOperation):
         data = None
-    if not (
-        isinstance(data, list) and data and all(_valid_entry(item) for item in data)
-    ):
+    if not _image_list(data):
         raise ActionError(EXPLICIT_SCHEMA_ERROR)
     return data
 
@@ -160,7 +168,11 @@ def dockerfile_of(image: Image) -> str:
 def declared_paths(image: Image) -> list[str]:
     """The entry's own ``paths`` list, or nothing."""
     value = image.get("paths")
-    return [str(item) for item in value] if isinstance(value, list) else []
+    return (
+        [str(item) for item in cast(list[object], value)]
+        if isinstance(value, list)
+        else []
+    )
 
 
 def invalid_tag_files(images: list[Image]) -> list[str]:
@@ -179,7 +191,7 @@ def tag_file_of(image: Image) -> str:
 def build_args_of(image: Image) -> list[str]:
     """The entry's build arguments, as a list."""
     build_args = image.get("build_args")
-    return list(build_args) if isinstance(build_args, list) else []
+    return list(cast(list[str], build_args)) if isinstance(build_args, list) else []
 
 
 def target_of(image: Image) -> str:
@@ -188,8 +200,10 @@ def target_of(image: Image) -> str:
     return "" if _absent(target) else str(target)
 
 
-def _platform_list(value: object) -> bool:
-    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+def _platform_list(value: object) -> TypeGuard[list[str]]:
+    return isinstance(value, list) and all(
+        isinstance(item, str) for item in cast(list[object], value)
+    )
 
 
 def invalid_platforms(images: list[Image]) -> list[str]:
@@ -217,8 +231,8 @@ def platforms_of(image: Image, default: str) -> str:
     action input rather than reaching the matrix.
     """
     value = image.get("platforms")
-    if isinstance(value, list) and _platform_list(value):
-        items = [str(item) for item in value]
+    if _platform_list(value):
+        items = value
     elif isinstance(value, str):
         items = [value]
     else:

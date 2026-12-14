@@ -23,7 +23,7 @@ from tests.support import DOCKERFILE, TreeTestCase, run_action
 
 def on_host(machine: str) -> Any:
     """Patch the host architecture platform.machine() reports."""
-    return mock.patch.object(platforms._host, "machine", return_value=machine)
+    return mock.patch("scripts.platforms._host.machine", return_value=machine)
 
 
 class ParseTest(unittest.TestCase):
